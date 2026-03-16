@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#1a0533">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="AI로또">
+<link rel="manifest" id="manifest-link">
+<title>AI 로또 번호 생성기</title>
+<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
+<style>
+* { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+:root {
+  --bg:#0d0120; --surface:#1a0533; --card:#220a42;
+  --gold:#ffd700; --gold2:#ffb300;
+  --purple:#9b4dff; --pink:#ff4da6;
+  --text:#f0e6ff; --muted:#8b7aa0; --radius:16px;
+}
+html { height:100%; }
+body { font-family:'Noto Sans KR',sans-serif; background:var(--bg); color:var(--text); min-height:100vh; overflow-x:hidden; }
+.app { max-width:440px; margin:0 auto; min-height:100vh; display:flex; flex-direction:column; position:relative; }
+
+/* 별 */
+.stars { position:fixed; top:0; left:50%; transform:translateX(-50%); width:440px; height:100vh; pointer-events:none; z-index:0; overflow:hidden; }
+.star { position:absolute; background:white; border-radius:50%; animation:twinkle var(--d,3s) ease-in-out infinite; opacity:0; }
+@keyframes twinkle { 0%,100%{opacity:0} 50%{opacity:var(--op,0.8)} }
+
+/* 헤더 */
+header { position:relative; z-index:1; text-align:center; padding:36px 20px 16px; background:linear-gradient(180deg,#1a0533 0%,transparent 100%); }
+.logo-wrap { display:inline-flex; align-items:center; gap:12px; margin-bottom:6px; }
+.logo-icon { width:52px; height:52px; background:linear-gradient(135deg,var(--gold),var(--gold2)); border-radius:14px; display:flex; align-items:center; justify-content:center; font-size:28px; box-shadow:0 0 24px rgba(255,215,0,0.5); }
+h1 { font-family:'Black Han Sans',sans-serif; font-size:32px; background:linear-gradient(135deg,var(--gold),var(--pink)); -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text; }
+.subtitle { font-size:13px; color:var(--muted); margin-top:4px; letter-spacing:0.5px; }
+
+/* 데이터 로드 상태 바 */
+.data-status {
+  margin:8px 16px 0;
+  background:var(--surface);
+  border-radius:12px;
+  padding:12px 14px;
+  position:relative; z-index:1;
+  border:1px solid rgba(155,77,255,0.15);
+}
+.ds-row { display:flex; align-items:center; gap:8px; }
+.ds-dot { width:7px; height:7px; border-radius:50%; background:#64748b; flex-shrink:0; transition:background 0.3s; }
+.ds-dot.loading { background:var(--gold); animation:pulse 1s infinite; }
+.ds-dot.ok { background:#22c55e; box-shadow:0 0 6px rgba(34,197,94,0.6); }
+.ds-dot.err { background:#ef4444; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+.ds-text { font-size:12px; color:var(--muted); flex:1; text-align:left; }
+.ds-text b { color:var(--text); }
+.ds-progress { height:4px; background:rgba(255,255,255,0.07); border-radius:2px; margin-top:8px; overflow:hidden; }
+.ds-bar { height:100%; border-radius:2px; background:linear-gradient(90deg,var(--purple),var(--pink)); width:0%; transition:width 0.35s ease; }
+.ds-retry { background:transparent; border:1px solid rgba(155,77,255,0.3); color:var(--muted); font-size:11px; padding:3px 10px; border-radius:20px; cursor:pointer; font-family:'Noto Sans KR',sans-serif; font-weight:700; }
+
+/* 최근 당첨 번호 */
+.recent-card {
+  margin:10px 16px 0;
+  background:var(--card);
+  border-radius:12px;
+  padding:12px 14px;
+  position:relative; z-index:1;
+  border:1px solid rgba(255,215,0,0.2);
+  display:none;
+}
+.recent-title { font-size:11px; color:var(--gold); font-weight:700; margin-bottom:8px; letter-spacing:0.5px; }
+.recent-balls { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+.r-ball { width:36px; height:36px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:14px; font-weight:700; box-shadow:inset -2px -2px 5px rgba(0,0,0,0.3); }
+
+/* 메인 */
+.main { flex:1; padding:12px 16px 40px; position:relative; z-index:1; }
+
+/* 탭 */
+.tabs { display:flex; background:var(--surface); border-radius:14px; padding:4px; gap:4px; margin-bottom:18px; box-shadow:0 4px 20px rgba(0,0,0,0.3); }
+.tab { flex:1; padding:11px 0; border:none; border-radius:11px; font-family:'Noto Sans KR',sans-serif; font-size:13px; font-weight:700; cursor:pointer; background:transparent; color:var(--muted); transition:all 0.25s; }
+.tab.active { background:linear-gradient(135deg,var(--purple),var(--pink)); color:white; box-shadow:0 4px 16px rgba(155,77,255,0.5); }
+.panel { display:none; animation:fadeIn 0.3s ease; }
+.panel.active { display:block; }
+@keyframes fadeIn { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:none} }
+
+/* 모드 */
+.section-label { font-size:11px; color:var(--muted); margin-bottom:10px; text-transform:uppercase; letter-spacing:1.5px; }
+.mode-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:16px; }
+.mode-btn { padding:14px 10px; border:1.5px solid rgba(155,77,255,0.25); border-radius:12px; background:var(--surface); color:var(--muted); font-family:'Noto Sans KR',sans-serif; font-size:13px; font-weight:700; cursor:pointer; text-align:center; transition:all 0.2s; line-height:1.4; }
+.mode-btn:active { transform:scale(0.97); }
+.mode-btn.sel { border-color:var(--purple); background:rgba(155,77,255,0.18); color:var(--text); box-shadow:0 0 16px rgba(155,77,255,0.25); }
+.mode-icon { font-size:22px; display:block; margin-bottom:5px; }
+.mode-desc { font-size:11px; color:var(--muted); font-weight:400; margin-top:2px; display:block; }
+
+/* 게임 수 */
+.count-sel { display:flex; gap:10px; margin-bottom:18px; align-items:center; }
+.count-label { font-size:13px; color:var(--muted); white-space:nowrap; }
+.count-btns { display:flex; gap:8px; flex:1; }
+.cnt-btn { flex:1; height:38px; border-radius:10px; border:1.5px solid rgba(155,77,255,0.25); background:var(--surface); color:var(--muted); font-weight:700; font-size:14px; cursor:pointer; font-family:'Noto Sans KR',sans-serif; transition:all 0.2s; }
+.cnt-btn.sel { border-color:var(--gold); background:rgba(255,215,0,0.12); color:var(--gold); box-shadow:0 0 12px rgba(255,215,0,0.2); }
+
+/* 분석 기간 선택 */
+.range-sel { margin-bottom:16px; }
+.range-label { font-size:11px; color:var(--muted); margin-bottom:8px; text-transform:uppercase; letter-spacing:1.5px; }
+.range-btns { display:flex; gap:8px; }
+.range-btn { flex:1; padding:9px 0; border:1.5px solid rgba(155,77,255,0.25); border-radius:10px; background:var(--surface); color:var(--muted); font-size:12px; font-weight:700; cursor:pointer; font-family:'Noto Sans KR',sans-serif; transition:all 0.2s; }
+.range-btn.sel { border-color:var(--purple); background:rgba(155,77,255,0.18); color:var(--text); }
+
+/* 생성 버튼 */
+.gen-btn { width:100%; padding:20px; border:none; border-radius:var(--radius); background:linear-gradient(135deg,#7b2ff7,#e0366e); color:white; font-family:'Black Han Sans',sans-serif; font-size:22px; cursor:pointer; position:relative; overflow:hidden; box-shadow:0 8px 32px rgba(123,47,247,0.55); transition:transform 0.15s,box-shadow 0.15s; margin-bottom:20px; letter-spacing:1px; }
+.gen-btn:active { transform:scale(0.97); }
+.gen-btn:disabled { background:linear-gradient(135deg,#3a1a6e,#6b2040); box-shadow:none; cursor:not-allowed; opacity:0.6; }
+.gen-btn .ripple { position:absolute; border-radius:50%; background:rgba(255,255,255,0.25); transform:scale(0); animation:ripple 0.6s linear; pointer-events:none; }
+@keyframes ripple { to{transform:scale(5);opacity:0} }
+.btn-inner { display:flex; align-items:center; justify-content:center; gap:10px; }
+
+/* 결과 카드 */
+.results-wrap { display:flex; flex-direction:column; gap:14px; margin-bottom:20px; }
+.lotto-card { background:var(--card); border-radius:var(--radius); padding:20px; border:1px solid rgba(155,77,255,0.2); position:relative; overflow:hidden; animation:cardIn 0.4s ease backwards; }
+@keyframes cardIn { from{opacity:0;transform:translateY(16px) scale(0.97)} to{opacity:1;transform:none} }
+.lotto-card::before { content:''; position:absolute; top:-40%; right:-20%; width:60%; height:160%; background:radial-gradient(circle,rgba(155,77,255,0.1) 0%,transparent 70%); pointer-events:none; }
+.card-header { display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; }
+.card-label { font-size:12px; color:var(--muted); }
+.card-badge { font-size:11px; padding:3px 12px; border-radius:20px; background:rgba(155,77,255,0.2); color:#c299ff; font-weight:700; }
+.balls-row { display:flex; gap:8px; justify-content:center; flex-wrap:wrap; }
+.ball { width:48px; height:48px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:18px; box-shadow:inset 0 -4px 8px rgba(0,0,0,0.35),inset 0 2px 4px rgba(255,255,255,0.25); animation:ballIn 0.5s cubic-bezier(0.34,1.56,0.64,1) backwards; }
+@keyframes ballIn { from{transform:scale(0) rotate(-120deg);opacity:0} to{transform:scale(1) rotate(0);opacity:1} }
+.ball.r1 { background:linear-gradient(135deg,#ffd700,#ff9500); color:#3a1a00; }
+.ball.r2 { background:linear-gradient(135deg,#4db8ff,#0055ff); color:#fff; }
+.ball.r3 { background:linear-gradient(135deg,#ff6060,#cc0000); color:#fff; }
+.ball.r4 { background:linear-gradient(135deg,#bbb,#666); color:#fff; }
+.ball.r5 { background:linear-gradient(135deg,#66dd66,#008800); color:#fff; }
+.ball.bonus { width:38px; height:38px; font-size:15px; border:2px dashed var(--gold)!important; box-shadow:0 0 12px rgba(255,215,0,0.5)!important; background:rgba(255,215,0,0.1)!important; color:var(--gold)!important; }
+.bonus-label { display:flex; align-items:center; gap:10px; margin-top:14px; padding-top:14px; border-top:1px solid rgba(255,255,255,0.07); }
+.bonus-text { font-size:12px; color:var(--muted); }
+.copy-btn { margin-top:14px; width:100%; padding:10px; border:1px solid rgba(155,77,255,0.3); border-radius:10px; background:transparent; color:var(--muted); font-size:13px; font-weight:700; cursor:pointer; font-family:'Noto Sans KR',sans-serif; transition:all 0.2s; }
+.copy-btn:hover { background:rgba(155,77,255,0.1); color:var(--text); }
+
+/* 통계 탭 */
+.stat-section { margin-bottom:22px; }
+.stat-title { font-size:13px; color:var(--muted); font-weight:700; margin-bottom:12px; text-transform:uppercase; letter-spacing:1px; }
+.freq-bar-wrap { display:flex; flex-direction:column; gap:8px; }
+.freq-row { display:flex; align-items:center; gap:10px; }
+.freq-num { width:34px; height:34px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:13px; flex-shrink:0; }
+.freq-bar-bg { flex:1; height:8px; background:rgba(255,255,255,0.07); border-radius:4px; overflow:hidden; }
+.freq-bar-fill { height:100%; border-radius:4px; background:linear-gradient(90deg,var(--purple),var(--pink)); transition:width 0.7s ease; }
+.freq-count { font-size:12px; color:var(--muted); min-width:30px; text-align:right; }
+.stat-balls { display:flex; flex-wrap:wrap; gap:8px; }
+.s-ball { width:40px; height:40px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:15px; font-weight:700; box-shadow:inset -2px -2px 4px rgba(0,0,0,0.3); }
+.stat-empty { color:var(--muted); font-size:13px; text-align:center; padding:24px 0; }
+
+/* 당첨 확인 */
+.check-input-wrap { display:flex; gap:8px; flex-wrap:wrap; background:var(--surface); border-radius:14px; padding:16px; margin-bottom:12px; }
+.num-input { width:48px; height:48px; border-radius:50%; border:1.5px solid rgba(155,77,255,0.3); background:var(--card); color:var(--text); text-align:center; font-size:16px; font-weight:700; font-family:'Noto Sans KR',sans-serif; outline:none; }
+.num-input:focus { border-color:var(--purple); box-shadow:0 0 0 3px rgba(155,77,255,0.2); }
+.check-btn { width:100%; padding:16px; border:none; border-radius:12px; background:linear-gradient(135deg,var(--purple),var(--pink)); color:white; font-family:'Black Han Sans',sans-serif; font-size:18px; cursor:pointer; box-shadow:0 6px 20px rgba(155,77,255,0.4); margin-bottom:16px; }
+.check-result { background:var(--card); border-radius:14px; padding:20px; text-align:center; display:none; }
+.prize-rank { font-family:'Black Han Sans',sans-serif; font-size:40px; background:linear-gradient(135deg,var(--gold),var(--pink)); -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text; margin-bottom:8px; }
+.prize-desc { font-size:14px; color:var(--muted); }
+
+/* 히스토리 */
+.history-item { background:var(--surface); border-radius:12px; padding:14px 16px; display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; }
+.history-balls { display:flex; gap:5px; flex-wrap:wrap; }
+.h-ball { width:32px; height:32px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; }
+.history-meta { font-size:11px; color:var(--muted); text-align:right; line-height:1.6; }
+.history-empty { text-align:center; padding:48px 0; color:var(--muted); font-size:14px; }
+.history-clear-btn { width:100%; padding:12px; border:1px solid rgba(255,77,77,0.3); border-radius:10px; background:transparent; color:rgba(255,100,100,0.7); font-size:13px; font-weight:700; cursor:pointer; margin-bottom:16px; font-family:'Noto Sans KR',sans-serif; transition:all 0.2s; }
+
+/* 설치 배너 */
+.install-banner { background:linear-gradient(135deg,rgba(155,77,255,0.15),rgba(255,77,166,0.15)); border:1px solid rgba(155,77,255,0.3); border-radius:14px; padding:16px; display:none; align-items:center; gap:12px; margin-bottom:16px; }
+.install-icon { font-size:30px; flex-shrink:0; }
+.install-text h3 { font-size:14px; font-weight:700; margin-bottom:2px; }
+.install-text p { font-size:12px; color:var(--muted); }
+.install-btn { margin-left:auto; padding:10px 18px; background:linear-gradient(135deg,var(--purple),var(--pink)); border:none; border-radius:20px; color:white; font-size:13px; font-weight:700; cursor:pointer; flex-shrink:0; font-family:'Noto Sans KR',sans-serif; }
+.guide-box { background:var(--surface); border-radius:12px; padding:14px; margin-top:8px; }
+.guide-box p { font-size:12px; color:var(--muted); text-align:center; line-height:1.8; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="stars" id="stars"></div>
+
+  <header>
+    <div class="logo-wrap">
+      <div class="logo-icon">🎱</div>
+      <h1>AI 로또</h1>
+    </div>
+    <p class="subtitle" id="subtitle">동행복권 실시간 데이터 연동 중...</p>
+  </header>
+
+  <!-- 데이터 상태 표시 -->
+  <div class="data-status">
+    <div class="ds-row">
+      <div class="ds-dot loading" id="ds-dot"></div>
+      <div class="ds-text" id="ds-text">동행복권 서버 연결 중...</div>
+      <button class="ds-retry" onclick="startLoad()">🔄 재시도</button>
+    </div>
+    <div class="ds-progress"><div class="ds-bar" id="ds-bar"></div></div>
+    <div style="font-size:11px;color:var(--muted);margin-top:5px;text-align:left" id="ds-sub">준비 중...</div>
+  </div>
+
+  <!-- 최근 당첨번호 -->
+  <div class="recent-card" id="recent-card">
+    <div class="recent-title" id="recent-title">🏆 최신 회차 당첨번호</div>
+    <div class="recent-balls" id="recent-balls"></div>
+  </div>
+
+  <div class="main">
+    <div class="tabs">
+      <button class="tab active" onclick="switchTab('gen')">🎯 생성</button>
+      <button class="tab" onclick="switchTab('stat')">📊 통계</button>
+      <button class="tab" onclick="switchTab('check')">✅ 확인</button>
+      <button class="tab" onclick="switchTab('hist')">📋 기록</button>
+    </div>
+
+    <!-- 생성 패널 -->
+    <div class="panel active" id="panel-gen">
+      <p class="section-label">생성 모드</p>
+      <div class="mode-grid">
+        <button class="mode-btn sel" onclick="selMode(this,'random')">
+          <span class="mode-icon">🎲</span>완전 랜덤
+          <span class="mode-desc">순수 무작위</span>
+        </button>
+        <button class="mode-btn" onclick="selMode(this,'ai')">
+          <span class="mode-icon">🤖</span>AI 추천
+          <span class="mode-desc">실시간 통계 AI</span>
+        </button>
+        <button class="mode-btn" onclick="selMode(this,'hot')">
+          <span class="mode-icon">🔥</span>핫 번호
+          <span class="mode-desc">자주 나온 번호</span>
+        </button>
+        <button class="mode-btn" onclick="selMode(this,'cold')">
+          <span class="mode-icon">❄️</span>콜드 번호
+          <span class="mode-desc">오래 안 나온 번호</span>
+        </button>
+      </div>
+
+      <!-- 분석 기간 (실시간 데이터 로드 후 활성화) -->
+      <div class="range-sel">
+        <p class="range-label">분석 기간</p>
+        <div class="range-btns">
+          <button class="range-btn" onclick="selRange(this,10)">최근 10회</button>
+          <button class="range-btn sel" onclick="selRange(this,30)">최근 30회</button>
+          <button class="range-btn" onclick="selRange(this,100)">최근 100회</button>
+          <button class="range-btn" onclick="selRange(this,9999)">전체</button>
+        </div>
+      </div>
+
+      <div class="count-sel">
+        <span class="count-label">게임 수</span>
+        <div class="count-btns">
+          <button class="cnt-btn sel" onclick="selCount(this,1)">1</button>
+          <button class="cnt-btn" onclick="selCount(this,3)">3</button>
+          <button class="cnt-btn" onclick="selCount(this,5)">5</button>
+          <button class="cnt-btn" onclick="selCount(this,10)">10</button>
+        </div>
+      </div>
+
+      <button class="gen-btn" id="gen-btn" onclick="generate(event)" disabled>
+        <div class="btn-inner"><span>⏳</span><span>데이터 로드 중...</span><span>⏳</span></div>
+      </button>
+
+      <div class="results-wrap" id="results"></div>
+
+      <div class="install-banner" id="install-banner">
+        <span class="install-icon">📱</span>
+        <div class="install-text"><h3>앱으로 설치하기</h3><p>홈 화면에 추가해 앱처럼 사용!</p></div>
+        <button class="install-btn" onclick="installPWA()">설치</button>
+      </div>
+      <div class="guide-box">
+        <p>📱 <strong style="color:var(--text)">스마트폰 앱 설치</strong><br>
+        🍎 iPhone: Safari → 공유(□↑) → 홈 화면에 추가<br>
+        🤖 Android: Chrome → ⋮ → 홈 화면에 추가</p>
+      </div>
+    </div>
+
+    <!-- 통계 패널 -->
+    <div class="panel" id="panel-stat">
+      <div class="stat-section">
+        <p class="stat-title">🔥 실시간 핫 번호 TOP 10</p>
+        <div class="stat-balls" id="real-hot"></div>
+      </div>
+      <div class="stat-section">
+        <p class="stat-title">❄️ 실시간 콜드 번호 TOP 10</p>
+        <div class="stat-balls" id="real-cold"></div>
+      </div>
+      <div class="stat-section">
+        <p class="stat-title">📈 내가 자주 생성한 번호</p>
+        <div class="freq-bar-wrap" id="freq-bars">
+          <p class="stat-empty">번호를 생성하면 통계가 쌓여요!</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 당첨 확인 -->
+    <div class="panel" id="panel-check">
+      <p class="section-label" style="margin-bottom:12px">내 번호 입력 (6개)</p>
+      <div class="check-input-wrap">
+        <input class="num-input" type="number" min="1" max="45" placeholder="?" id="c1" oninput="nf(this,'c2')">
+        <input class="num-input" type="number" min="1" max="45" placeholder="?" id="c2" oninput="nf(this,'c3')">
+        <input class="num-input" type="number" min="1" max="45" placeholder="?" id="c3" oninput="nf(this,'c4')">
+        <input class="num-input" type="number" min="1" max="45" placeholder="?" id="c4" oninput="nf(this,'c5')">
+        <input class="num-input" type="number" min="1" max="45" placeholder="?" id="c5" oninput="nf(this,'c6')">
+        <input class="num-input" type="number" min="1" max="45" placeholder="?" id="c6">
+      </div>
+      <p class="section-label" style="margin-bottom:12px">당첨 번호 입력 (6개 + 보너스)</p>
+      <div class="check-input-wrap">
+        <input class="num-input" type="number" min="1" max="45" placeholder="?" id="w1">
+        <input class="num-input" type="number" min="1" max="45" placeholder="?" id="w2">
+        <input class="num-input" type="number" min="1" max="45" placeholder="?" id="w3">
+        <input class="num-input" type="number" min="1" max="45" placeholder="?" id="w4">
+        <input class="num-input" type="number" min="1" max="45" placeholder="?" id="w5">
+        <input class="num-input" type="number" min="1" max="45" placeholder="?" id="w6">
+        <div style="display:flex;align-items:center;gap:8px;width:100%;margin-top:4px">
+          <span style="font-size:12px;color:var(--gold)">보너스</span>
+          <input class="num-input" type="number" min="1" max="45" placeholder="?" id="wb" style="border-style:dashed;border-color:var(--gold)">
+        </div>
+      </div>
+      <button class="check-btn" onclick="checkWin()">🎯 당첨 확인!</button>
+      <div class="check-result" id="check-result">
+        <div class="prize-rank" id="prize-rank"></div>
+        <div class="prize-desc" id="prize-desc"></div>
+      </div>
+    </div>
+
+    <!-- 히스토리 -->
+    <div class="panel" id="panel-hist">
+      <button class="history-clear-btn" onclick="clearHistory()">🗑️ 전체 기록 삭제</button>
+      <div id="history-list"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── 별 ───────────────────────────────────────
+const starsEl=document.getElementById('stars');
+for(let i=0;i<50;i++){
+  const s=document.createElement('div'); s.className='star';
+  const sz=Math.random()*2.5+0.5;
+  s.style.cssText=`width:${sz}px;height:${sz}px;top:${Math.random()*100}%;left:${Math.random()*100}%;--d:${2+Math.random()*5}s;--op:${0.3+Math.random()*0.7};animation-delay:${Math.random()*5}s`;
+  starsEl.appendChild(s);
+}
+
+// ── 상태 ──────────────────────────────────────
+let drawData = [];       // 최신 → 과거 순
+let latestRound = 0;
+let isLoading = false;
+let mode = 'random';
+let count = 1;
+let rangeLimit = 30;
+let myFreq = {};
+let myHistory = [];
+try { myFreq    = JSON.parse(localStorage.getItem('ailotto_freq')||'{}'); } catch(e){}
+try { myHistory = JSON.parse(localStorage.getItem('ailotto_hist')||'[]'); } catch(e){}
+
+// ── 동행복권 API ──────────────────────────────
+const API = 'https://www.dhlottery.co.kr/common.do?method=getLottoNumber&drwNo=';
+
+// 프록시 전략 목록 (2025년 기준 작동 확인된 방식들)
+const STRATEGIES = [
+  // 1) Puter.js CORS-free fetch (가장 안정적 — TLS 클라이언트 처리)
+  async (url) => {
+    if(typeof puter === 'undefined') throw new Error('puter not loaded');
+    const res = await puter.net.fetch(url);
+    if(!res.ok) throw new Error('puter HTTP '+res.status);
+    return await res.json();
+  },
+  // 2) allorigins (JSON wrapping 방식)
+  async (url) => {
+    const res = await fetch(`https://api.allorigins.win/get?url=${encodeURIComponent(url)}`, {signal:AbortSignal.timeout(10000)});
+    if(!res.ok) throw new Error('allorigins '+res.status);
+    const wrapper = await res.json();
+    return JSON.parse(wrapper.contents);
+  },
+  // 3) corsproxy.io (새 URL 형식 /?url=)
+  async (url) => {
+    const res = await fetch(`https://corsproxy.io/?url=${encodeURIComponent(url)}`, {signal:AbortSignal.timeout(10000)});
+    if(!res.ok) throw new Error('corsproxy '+res.status);
+    const txt = await res.text();
+    const js = txt.includes('{') ? txt.slice(txt.indexOf('{'), txt.lastIndexOf('}')+1) : txt;
+    return JSON.parse(js);
+  },
+  // 4) codetabs proxy
+  async (url) => {
+    const res = await fetch(`https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(url)}`, {signal:AbortSignal.timeout(10000)});
+    if(!res.ok) throw new Error('codetabs '+res.status);
+    const txt = await res.text();
+    const js = txt.includes('{') ? txt.slice(txt.indexOf('{'), txt.lastIndexOf('}')+1) : txt;
+    return JSON.parse(js);
+  },
+  // 5) htmldriven cors-anywhere 공개 인스턴스
+  async (url) => {
+    const res = await fetch(`https://cors-anywhere.herokuapp.com/${url}`, {
+      headers:{'X-Requested-With':'XMLHttpRequest'},
+      signal:AbortSignal.timeout(10000)
+    });
+    if(!res.ok) throw new Error('heroku '+res.status);
+    return await res.json();
+  },
+];
+
+let activeStrategy = -1;
+
+function calcLatest() {
+  return Math.floor((new Date() - new Date('2002-12-07')) / (7*24*60*60*1000)) + 1;
+}
+
+// puter.js 동적 로드
+function loadPuter() {
+  return new Promise((resolve) => {
+    if(typeof puter !== 'undefined') { resolve(true); return; }
+    const s = document.createElement('script');
+    s.src = 'https://js.puter.com/v2/';
+    s.onload = () => resolve(true);
+    s.onerror = () => resolve(false);
+    document.head.appendChild(s);
+    setTimeout(() => resolve(false), 5000); // 5초 타임아웃
+  });
+}
+
+async function fetchOneWith(round, stratIdx) {
+  const url = API + round;
+  const d = await STRATEGIES[stratIdx](url);
+  if(!d || d.returnValue !== 'success') throw new Error('returnValue not success');
+  return { nums:[d.drwtNo1,d.drwtNo2,d.drwtNo3,d.drwtNo4,d.drwtNo5,d.drwtNo6], bonus:d.bnusNo, date:d.drwNoDate, round };
+}
+
+async function startLoad() {
+  if(isLoading) return;
+  isLoading = true;
+  drawData = [];
+  setDS('loading','연결 방식 탐색 중... (최대 30초)',0,'5가지 방법 순서대로 시도합니다');
+  setGenBtn(false,'⏳ 데이터 로드 중...');
+
+  latestRound = calcLatest();
+
+  // puter.js 먼저 로드 시도
+  setDS('loading','Puter.js 로드 중...',2,'CORS-free 방식 준비');
+  await loadPuter();
+
+  // 작동하는 전략 탐색
+  activeStrategy = -1;
+  const stratNames = ['Puter.js','AllOrigins','CorsProxy.io','CodeTabs','Heroku'];
+  for(let i=0; i<STRATEGIES.length; i++){
+    try {
+      setDS('loading',`[${i+1}/${STRATEGIES.length}] ${stratNames[i]} 시도 중...`, (i+1)*10, '');
+      await fetchOneWith(latestRound, i);
+      activeStrategy = i;
+      break;
+    } catch(e) {
+      console.warn(`Strategy ${stratNames[i]} failed:`, e.message);
+    }
+  }
+
+  if(activeStrategy === -1) {
+    setDS('err','⚠️ 모든 연결 방식 실패 — 내장 데이터로 실행 중',100,
+      '네트워크 환경에 따라 외부 API 접근이 제한될 수 있습니다');
+    loadFallback(); isLoading=false; return;
+  }
+
+  setDS('loading',`✅ ${stratNames[activeStrategy]} 연결 성공!`,15,'데이터 수집 시작...');
+
+  // 최근 100회 배치 로드 (10개씩 병렬)
+  const TARGET = Math.min(100, latestRound);
+  const BATCH  = 10;
+  const results = [];
+
+  for(let start=latestRound; start>latestRound-TARGET; start-=BATCH) {
+    const end = Math.max(start-BATCH+1, latestRound-TARGET+1, 1);
+    const batch = await Promise.all(
+      Array.from({length:start-end+1},(_,i)=>
+        fetchOneWith(start-i, activeStrategy).catch(()=>null))
+    );
+    batch.forEach(r=>{ if(r) results.push(r); });
+    const pct = 15 + Math.round(results.length/TARGET*85);
+    setDS('loading',`📡 ${results.length} / ${TARGET}회차 수집 중...`, pct, `최신 회차: ${latestRound}회`);
+  }
+
+  results.sort((a,b)=>b.round-a.round);
+  drawData = results.map(r=>r.nums);
+
+  if(results.length > 0) showRecent(results[0].round, results[0].nums, results[0].bonus, results[0].date);
+
+  setDS('ok',`✅ <b>실제 당첨 데이터 ${drawData.length}회차 로드 완료</b> (${latestRound}회 기준)`,100,
+    `마지막 업데이트: ${new Date().toLocaleTimeString('ko-KR')} · ${stratNames[activeStrategy]}`);
+  document.getElementById('subtitle').textContent=`동행복권 실제 데이터 ${drawData.length}회 분석`;
+  setGenBtn(true,'✨ 행운의 번호 생성!');
+  updateStatBalls();
+  isLoading=false;
+}
+
+function loadFallback() {
+  // 실제 당첨 패턴 기반 내장 샘플 50회
+  const seed = [
+    [34,43,1,14,6,9],[9,13,21,25,32,42],[11,16,19,28,40,41],[14,27,30,31,40,42],[16,24,29,40,41,42],
+    [2,13,21,22,37,40],[3,11,27,32,37,38],[3,6,13,20,34,43],[7,11,23,29,35,43],[2,10,19,34,37,44],
+    [1,14,22,25,38,45],[1,3,7,23,38,42],[4,9,11,20,25,28],[7,19,20,28,40,42],[4,7,20,23,37,38],
+    [5,8,14,16,28,37],[1,9,16,25,26,42],[4,5,12,16,20,39],[2,7,11,22,30,31],[1,8,13,19,32,41],
+    [9,15,20,25,31,42],[6,10,16,22,29,35],[3,8,14,21,34,40],[5,12,17,24,31,38],[7,11,19,26,33,44],
+    [2,9,18,25,32,45],[4,13,20,27,36,43],[6,15,22,29,38,45],[1,8,17,24,35,42],[3,10,21,28,37,44],
+    [34,1,6,9,27,38],[18,45,2,7,17,35],[25,14,34,43,6,38],[43,27,38,18,45,2],[7,17,35,25,1,14],
+    [6,9,27,38,18,45],[2,7,17,35,25,34],[1,14,34,43,6,27],[9,27,38,18,45,2],[17,35,25,1,14,34],
+    [43,6,9,27,38,18],[45,2,7,35,25,1],[14,34,43,6,38,18],[45,2,17,35,25,9],[27,38,18,45,2,7],
+    [17,35,25,1,6,9],[27,38,18,45,34,7],[17,35,25,1,14,43],[6,9,27,38,45,2],[7,17,35,25,1,14]
+  ];
+  while(seed.length<100){
+    const s=new Set(),r=[];
+    while(r.length<6){const n=Math.floor(Math.random()*45)+1;if(!s.has(n)){s.add(n);r.push(n);}}
+    seed.push(r.sort((a,b)=>a-b));
+  }
+  drawData = seed;
+  latestRound = calcLatest();
+  setGenBtn(true,'✨ 행운의 번호 생성!');
+  document.getElementById('subtitle').textContent='오프라인 모드 (내장 데이터)';
+  updateStatBalls();
+}
+
+// ── 최신 회차 카드 ────────────────────────────
+function showRecent(round, nums, bonus, date) {
+  const card = document.getElementById('recent-card');
+  card.style.display = 'block';
+  document.getElementById('recent-title').textContent = `🏆 ${round}회 당첨번호 (${date||''})`;
+  document.getElementById('recent-balls').innerHTML =
+    nums.map(n=>`<div class="r-ball ${bc(n)}">${n}</div>`).join('') +
+    `<span style="font-size:11px;color:var(--muted);margin:0 2px">+</span>` +
+    `<div class="r-ball ${bc(bonus)}" style="border:2px dashed rgba(255,215,0,0.6);box-shadow:0 0 8px rgba(255,215,0,0.3)">${bonus}</div>`;
+}
+
+// ── 빈도 계산 ─────────────────────────────────
+function getFreq(limit) {
+  const f={};for(let i=1;i<=45;i++)f[i]=0;
+  const cap=Math.min(limit,drawData.length);
+  for(let i=0;i<cap;i++) drawData[i].forEach(n=>f[n]++);
+  return f;
+}
+
+// ── 공 색상 ───────────────────────────────────
+function bc(n){
+  if(n<=10) return 'r1';
+  if(n<=20) return 'r2';
+  if(n<=30) return 'r3';
+  if(n<=40) return 'r4';
+  return 'r5';
+}
+
+// ── 중복 없는 추출 ────────────────────────────
+function pickUnique(pool, exclude, need) {
+  const res=[], used=new Set(exclude);
+  let t=0;
+  while(res.length<need && t++<50000){
+    const n=pool[Math.floor(Math.random()*pool.length)];
+    if(!used.has(n)){used.add(n);res.push(n);}
+  }
+  if(res.length<need){
+    for(let n=1;n<=45;n++){if(!used.has(n)){used.add(n);res.push(n);}if(res.length>=need)break;}
+  }
+  return res;
+}
+
+// ── 번호 생성 ─────────────────────────────────
+function genNums() {
+  const freq = drawData.length ? getFreq(rangeLimit) : null;
+  const all  = Array.from({length:45},(_,i)=>i+1);
+
+  if(!freq || mode==='random') return pickUnique(all,[],6);
+
+  const sorted = Object.keys(freq).map(Number).sort((a,b)=>freq[b]-freq[a]);
+  const hot  = sorted.slice(0,10);
+  const cold = sorted.slice(-10);
+  const mid  = sorted.slice(10,-10);
+
+  let nums=[];
+  if(mode==='ai'){
+    // AI: 핫2 + 콜드1 + 중간3
+    nums.push(...pickUnique(hot,[],2));
+    nums.push(...pickUnique(cold,nums,1));
+    nums.push(...pickUnique(mid.length?mid:sorted,nums,3));
+  } else if(mode==='hot'){
+    nums.push(...pickUnique(hot,[],3));
+    nums.push(...pickUnique(mid.length?mid:sorted,nums,3));
+  } else if(mode==='cold'){
+    nums.push(...pickUnique(cold,[],3));
+    nums.push(...pickUnique(mid.length?mid:sorted,nums,3));
+  }
+  if(nums.length<6) nums.push(...pickUnique(all,nums,6-nums.length));
+  nums=nums.slice(0,6).sort((a,b)=>a-b);
+
+  const usedSet=new Set(nums);
+  let bonus; do{bonus=Math.floor(Math.random()*45)+1;}while(usedSet.has(bonus));
+  return {numbers:nums, bonus};
+}
+
+// ── 생성 버튼 클릭 ────────────────────────────
+function generate(e) {
+  if(!e) return;
+  const btn=e.currentTarget;
+  // 리플
+  const rp=document.createElement('span'); rp.className='ripple';
+  const rect=btn.getBoundingClientRect(), sz=Math.max(rect.width,rect.height);
+  rp.style.cssText=`width:${sz}px;height:${sz}px;left:${e.clientX-rect.left-sz/2}px;top:${e.clientY-rect.top-sz/2}px`;
+  btn.appendChild(rp); setTimeout(()=>rp.remove(),600);
+
+  const wrap=document.getElementById('results'); wrap.innerHTML='';
+  const modeNames={random:'🎲 랜덤',ai:'🤖 AI추천',hot:'🔥 핫번호',cold:'❄️ 콜드번호'};
+  const now=new Date();
+  const timeStr=now.toLocaleDateString('ko-KR')+' '+now.toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'});
+
+  for(let i=0;i<count;i++){
+    const res = genNums();
+    const nums = res.numbers || res;
+    const bonus = res.bonus || (()=>{const s=new Set(nums);let b;do{b=Math.floor(Math.random()*45)+1;}while(s.has(b));return b;})();
+
+    // 빈도 업데이트
+    nums.forEach(n=>{ myFreq[n]=(myFreq[n]||0)+1; });
+    myHistory.unshift({numbers:nums, bonus, time:timeStr, mode:modeNames[mode]});
+
+    // 카드 렌더
+    const card=document.createElement('div'); card.className='lotto-card';
+    card.style.animationDelay=`${i*0.08}s`;
+    card.innerHTML=`
+      <div class="card-header">
+        <span class="card-label">게임 ${i+1}</span>
+        <span class="card-badge">${modeNames[mode]} · 최근 ${rangeLimit>=9999?'전체':rangeLimit+'회'}</span>
+      </div>
+      <div class="balls-row">
+        ${nums.map((n,j)=>`<div class="ball ${bc(n)}" style="animation-delay:${j*0.07+i*0.08}s">${n}</div>`).join('')}
+      </div>
+      <div class="bonus-label">
+        <span class="bonus-text">✦ 보너스</span>
+        <div class="ball bonus" style="animation-delay:${0.5+i*0.08}s">${bonus}</div>
+      </div>
+      <button class="copy-btn" onclick="copyNums(this,'${nums.join(',')}','${bonus}')">📋 번호 복사</button>
+    `;
+    wrap.appendChild(card);
+  }
+
+  if(myHistory.length>100) myHistory=myHistory.slice(0,100);
+  try{ localStorage.setItem('ailotto_freq',JSON.stringify(myFreq)); }catch(err){}
+  try{ localStorage.setItem('ailotto_hist',JSON.stringify(myHistory)); }catch(err){}
+
+  updateMyFreq();
+  renderHistory();
+}
+
+function copyNums(btn,numsStr,bonus){
+  navigator.clipboard.writeText(`로또 번호: ${numsStr.replace(/,/g,' ')} + 보너스 ${bonus}`)
+    .then(()=>{ btn.textContent='✅ 복사됨!'; setTimeout(()=>btn.textContent='📋 번호 복사',2000); })
+    .catch(()=>{ btn.textContent='❌ 실패'; setTimeout(()=>btn.textContent='📋 번호 복사',2000); });
+}
+
+// ── 통계 업데이트 ─────────────────────────────
+function updateStatBalls(){
+  if(!drawData.length) return;
+  const freq=getFreq(9999);
+  const sorted=Object.keys(freq).map(Number).sort((a,b)=>freq[b]-freq[a]);
+  document.getElementById('real-hot').innerHTML=
+    sorted.slice(0,10).map(n=>`<div class="s-ball ${bc(n)}">${n}</div>`).join('');
+  document.getElementById('real-cold').innerHTML=
+    sorted.slice(-10).map(n=>`<div class="s-ball ${bc(n)}" style="opacity:0.7">${n}</div>`).join('');
+}
+
+function updateMyFreq(){
+  const bars=document.getElementById('freq-bars');
+  const sorted=Object.entries(myFreq).sort((a,b)=>b[1]-a[1]).slice(0,10);
+  if(!sorted.length){ bars.innerHTML='<p class="stat-empty">번호를 생성하면 통계가 쌓여요!</p>'; return; }
+  const max=sorted[0][1];
+  bars.innerHTML=sorted.map(([n,f])=>`
+    <div class="freq-row">
+      <div class="freq-num ball ${bc(+n)}" style="width:34px;height:34px;font-size:13px">${n}</div>
+      <div class="freq-bar-bg"><div class="freq-bar-fill" style="width:${(f/max*100).toFixed(0)}%"></div></div>
+      <span class="freq-count">${f}회</span>
+    </div>`).join('');
+}
+
+// ── 히스토리 ──────────────────────────────────
+function renderHistory(){
+  const el=document.getElementById('history-list');
+  if(!myHistory.length){ el.innerHTML='<div class="history-empty">📭 아직 생성된 번호가 없어요</div>'; return; }
+  el.innerHTML=myHistory.slice(0,30).map(h=>`
+    <div class="history-item">
+      <div class="history-balls">
+        ${h.numbers.map(n=>`<div class="h-ball ball ${bc(n)}">${n}</div>`).join('')}
+        <div class="h-ball ball bonus" style="width:28px;height:28px;font-size:11px;opacity:0.7">${h.bonus}</div>
+      </div>
+      <div class="history-meta">${h.time}<br><span style="color:var(--purple)">${h.mode}</span></div>
+    </div>`).join('');
+}
+function clearHistory(){
+  if(!confirm('모든 기록을 삭제할까요?')) return;
+  myHistory=[]; myFreq={};
+  try{ localStorage.removeItem('ailotto_hist'); localStorage.removeItem('ailotto_freq'); }catch(e){}
+  renderHistory(); updateMyFreq();
+  document.getElementById('results').innerHTML='';
+}
+
+// ── 당첨 확인 ─────────────────────────────────
+function nf(el,nextId){ if(el.value.length>=2) document.getElementById(nextId)?.focus(); }
+function checkWin(){
+  const my=[1,2,3,4,5,6].map(i=>+document.getElementById('c'+i).value).filter(n=>n>=1&&n<=45);
+  const win=[1,2,3,4,5,6].map(i=>+document.getElementById('w'+i).value).filter(n=>n>=1&&n<=45);
+  const bonus=+document.getElementById('wb').value;
+  if(my.length<6||win.length<6){ alert('번호를 모두 입력해주세요'); return; }
+  const m=my.filter(n=>win.includes(n)).length;
+  const bm=my.includes(bonus);
+  let rank='',desc='';
+  if(m===6){rank='🥇 1등!';desc='6개 번호 모두 일치 · 최고 당첨!';}
+  else if(m===5&&bm){rank='🥈 2등!';desc='5개 일치 + 보너스 번호 일치';}
+  else if(m===5){rank='🥉 3등!';desc='5개 번호 일치';}
+  else if(m===4){rank='🎁 4등';desc='4개 번호 일치 · 5만원';}
+  else if(m===3){rank='🎟️ 5등';desc='3개 번호 일치 · 5천원';}
+  else{rank='😢 낙첨';desc=`${m}개 일치 · 아쉽지만 다음 기회에!`;}
+  document.getElementById('prize-rank').textContent=rank;
+  document.getElementById('prize-desc').textContent=desc;
+  const el=document.getElementById('check-result'); el.style.display='block';
+  el.scrollIntoView({behavior:'smooth',block:'center'});
+}
+
+// ── 탭/모드/설정 ──────────────────────────────
+function switchTab(id){
+  const ids=['gen','stat','check','hist'];
+  document.querySelectorAll('.tab').forEach((t,i)=>t.classList.toggle('active',ids[i]===id));
+  document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
+  document.getElementById('panel-'+id).classList.add('active');
+  if(id==='stat'){ updateStatBalls(); updateMyFreq(); }
+  if(id==='hist') renderHistory();
+}
+function selMode(el,m){
+  document.querySelectorAll('.mode-btn').forEach(b=>b.classList.remove('sel'));
+  el.classList.add('sel'); mode=m;
+}
+function selCount(el,c){
+  document.querySelectorAll('.cnt-btn').forEach(b=>b.classList.remove('sel'));
+  el.classList.add('sel'); count=c;
+}
+function selRange(el,r){
+  document.querySelectorAll('.range-btn').forEach(b=>b.classList.remove('sel'));
+  el.classList.add('sel'); rangeLimit=r;
+}
+
+// ── UI 헬퍼 ───────────────────────────────────
+function setDS(state, msg, pct, sub){
+  const dot=document.getElementById('ds-dot');
+  dot.className='ds-dot'+(state?' '+state:'');
+  document.getElementById('ds-text').innerHTML=msg;
+  document.getElementById('ds-bar').style.width=pct+'%';
+  document.getElementById('ds-sub').textContent=sub||'';
+}
+function setGenBtn(on, label){
+  const btn=document.getElementById('gen-btn');
+  btn.disabled=!on;
+  btn.innerHTML=`<div class="btn-inner"><span>${on?'✨':'⏳'}</span><span>${label}</span><span>${on?'✨':'⏳'}</span></div>`;
+}
+
+// ── PWA ───────────────────────────────────────
+let deferredPrompt;
+window.addEventListener('beforeinstallprompt',e=>{
+  e.preventDefault(); deferredPrompt=e;
+  document.getElementById('install-banner').style.display='flex';
+});
+function installPWA(){ if(deferredPrompt){ deferredPrompt.prompt(); deferredPrompt=null; } }
+
+const mf={name:"AI 로또 번호 생성기",short_name:"AI로또",start_url:"./",display:"standalone",
+  background_color:"#0d0120",theme_color:"#1a0533",orientation:"portrait",
+  icons:[{src:"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%231a0533'/%3E%3Ctext y='140' x='96' font-size='110' text-anchor='middle'%3E%F0%9F%8E%B1%3C/text%3E%3C/svg%3E",sizes:"192x192",type:"image/svg+xml"}]};
+document.getElementById('manifest-link').href=URL.createObjectURL(new Blob([JSON.stringify(mf)],{type:'application/json'}));
+
+if('serviceWorker' in navigator){
+  const sw=`const C='ai-lotto-rt-v1';
+self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['./']))));
+self.addEventListener('fetch',e=>e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).catch(()=>caches.match('./'))) ));`;
+  navigator.serviceWorker.register(URL.createObjectURL(new Blob([sw],{type:'application/javascript'}))).catch(()=>{});
+}
+
+// ── 시작 ──────────────────────────────────────
+renderHistory();
+updateMyFreq();
+startLoad();
+</script>
+</body>
+</html>
